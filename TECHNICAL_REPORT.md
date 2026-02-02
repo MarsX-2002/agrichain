@@ -1,0 +1,199 @@
+# AgriChain: Blockchain Technical Report
+
+**Unit 12 Blockchain Development**
+**Author:** BTEC Digital Team
+**Date:** January 2026
+
+---
+
+## Abstract
+
+This technical report details the design, development, and deployment of **AgriChain**, a decentralized application (DApp) aimed at revolutionizing the agricultural supply chain. By leveraging Ethereum-based smart contracts, the system introduces transparency, immutability, and efficiency into a traditionally opaque sector. The report provides a critical analysis of blockchain fundamentals, including consensus mechanisms and cryptographic primitives, justifies the selection of Proof of Stake (PoS) and Layer-2 scaling solutions, and documents the technical implementation of the `ProduceToken` (ERC20), `FarmRegistry`, and `ProcurementOrder` smart contracts.
+
+---
+
+## 1. Blockchain Fundamentals & Architecture (LO1)
+
+### 1.1 Critical Analysis of Consensus Mechanisms
+
+At the core of any blockchain is the consensus mechanism—the protocol by which distributed nodes agree on the state of the ledger without a central authority. For the agricultural sector, where margins are thin and speed is vital, selecting the right mechanism is critical.
+
+#### 1.1.1 Proof of Work (PoW)
+
+Proof of Work, popularized by Bitcoin, requires nodes (miners) to solve complex cryptographic puzzles (finding a nonce such that the block hash is below a target).
+
+* **Mechanism:** $SHA256(BlockHeader + Nonce) < Target$
+* **Security:** Extremely high. Attacking the network requires controlling 51% of the global hashrate, which is prohibitively expensive.
+* **Drawbacks for Agriculture:**
+  * **Energy Inefficiency:** Bitcoin consumes ~100-150 TWh annually, comparable to medium-sized nations. This contradicts the sustainable goals of modern agriculture.
+  * **Scalability:** Limited to ~7 transactions per second (TPS) with 10-minute block times, causing bottlenecks during harvest seasons.
+
+#### 1.1.2 Proof of Authority (PoA)
+
+In PoA, a set of pre-approved validators (authorities) create to blocks. Identity, not computing power, is the stake.
+
+* **Mechanism:** Validators are known entities (e.g., Government bodies, Supply Chain Unions).
+* **Advantages:** Extremely high throughput and low latency.
+* **Drawbacks:** Centralization. If a few authorities collude or are compromised, the ledger's integrity is at risk. It lacks the "trustless" nature required for a truly open market.
+
+#### 1.1.3 Proof of Stake (PoS) (Selected)
+
+Ethereum transitioned to PoS (The Merge) to address PoW's flaws. Validators lock up (stake) 32 ETH to propose/attest blocks.
+
+* **Mechanism:** The probability of creating a block is proportional to the stake held.
+* **Justification for AgriChain:**
+  * **Sustainability:** PoS reduces energy consumption by 99.95% compared to PoW, aligning with "Green Chain" initiatives.
+  * **Security:** "Slashing" conditions ensure malicious validators lose their capital, providing a strong economic deterrent against fraud.
+  * **Throughput:** Ethereum Sepolia (PoS) offers faster finality (~12 minutes for absolute, 12 seconds for slot), which is acceptable for supply chain checkpoints.
+
+| Feature                    | Proof of Work (PoW) | Proof of Stake (PoS) | Proof of Authority (PoA) |
+| :------------------------- | :------------------ | :------------------- | :----------------------- |
+| **Trust Model**      | Computational Work  | Economic Stake       | Reputation/Identity      |
+| **Energy Impact**    | Very High           | Very Low             | Minimal                  |
+| **Decentralization** | High                | High                 | Low                      |
+| **Throughput**       | Low                 | High                 | Very High                |
+
+### 1.2 Cryptographic Primitives
+
+AgriChain relies on advanced cryptography to ensure data integrity and user authentication.
+
+#### 1.2.1 Secure Hashing Algorithms (SHA-256 vs Keccak-256)
+
+Hashing transforms arbitrary input into a fixed-length string (digest). It is a one-way function.
+
+* **Application:** We use **Keccak-256** (Ethereum's variation of SHA-3) to generate unique IDs for `ProcurementOrders`.
+  * `bytes32 orderHash = keccak256(abi.encodePacked(buyer, amount, nonce));`
+* **Properties:**
+  * **Deterministic:** Same input always = same output.
+  * **Avalanche Effect:** Changing 1 bit of input drastically changes the hash.
+  * **Collision Resistance:** It is computationally infeasible to find $x$ and $y$ such that $H(x) = H(y)$.
+
+#### 1.2.2 Digital Signatures (ECDSA)
+
+We utilize the **Elliptic Curve Digital Signature Algorithm (ECDSA)** on the `secp256k1` curve.
+
+* **Equation:** $y^2 = x^3 + 7 \pmod{p}$
+* **Process:**
+  1. **Signing:** The Farmer uses their Private Key ($d$) to sign the hash of the delivery data ($z$), producing signature $(r, s)$.
+  2. **Verification:** The Retailer (and the Smart Contract) uses the Farmer's Public Key ($Q$) to verify mathematically that $(r, s)$ could only have been generated by $d$.
+* **Importance:** This provides **Non-Repudiation**. A farmer cannot deny confirming a shipment if their private key signed the transaction.
+
+#### 1.2.3 Merkle Trees for Data Integrity
+
+To verify the existence of a specific crate of produce within a massive block of transactions, we use Merkle Trees.
+
+* **Structure:** A binary tree of hashes.
+* **Efficiency:** Verifying a transaction requires only $O(\log n)$ hashes (the "Merkle Proof") rather than the full block data $O(n)$.
+* **AgriChain Use:** We can store the **Merkle Root** of a day's harvest on-chain. If a dispute arises about a specific crate, the full dataset (stored off-chain on IPFS) can be verified against this on-chain root.
+
+### 1.3 Privacy Enhancing Technologies: Zero-Knowledge Proofs (ZKPs)
+
+Privacy is paramount in business. Farmers may want to prove they are "Organic Certified" without revealing the exact identity of their certifier or their full client list to competitors.
+
+**Zero-Knowledge Succinct Non-Interactive Argument of Knowledge (zk-SNARKs)** allows this.
+
+* **The Prover (Farmer)** constructs a proof $\pi$ that they know a private witness $w$ (the certificate) such that $C(x, w) = true$, where $C$ is a public circuit (the certification rules).
+* **The Verifier (Retailer Contract)** checks $V(\pi, x) = true$.
+* **Result:** The Retailer knows the execution is valid, but learns nothing about $w$.
+
+---
+
+## 2. Technical Implementation & Development (LO2)
+
+### 2.1 Development Environment
+
+* **Framework:** Hardhat (JavaScript/Solidity development environment). Chosen for its superior debugging stack traces and plugin ecosystem compared to Truffle.
+* **Language:** Solidity ^0.8.20. We utilize latest features like custom errors (`error InsufficientFunds()`) for gas efficiency.
+* **Network:** Sepolia Testnet (Ethereum PoS).
+
+### 2.2 Smart Contract Architecture
+
+The system is modularized into three interacting contracts to ensure Separation of Concerns.
+
+#### 2.2.1 ProduceToken.sol (ERC-20)
+
+This contract implements the standard interface for fungible tokens.
+
+* **Inheritance:** Inherits from OpenZeppelin's `ERC20` and `Ownable`.
+* **Functionality:**
+  * `mint(address to, uint256 amount)`: Restricted to the Owner (Governance DAO). Creates new tokens to represent fiat currency entering the system.
+  * `transfer/approve`: Standard ERC-20 logic for payments.
+
+#### 2.2.2 FarmRegistry.sol (Identity)
+
+Acts as the "Yellow Pages" of the ecosystem.
+
+* **Data Structure:** `struct Farm { string name; string location; string certification; bool active; }`
+* **Mapping:** `mapping(address => Farm)` links an Ethereum address to a real-world identity.
+* **Events:** Emits `FarmRegistered` for off-chain indexers (The Graph) to track new market entrants.
+
+#### 2.2.3 ProcurementOrder.sol (Escrow Logic)
+
+The most complex contract, handling the lifecycle of a trade.
+
+* **State Machine:** Uses an `enum OrderStatus { Created, Paid, Delivered, Completed, Cancelled }` to enforce strict transition logic.
+* **Checks-Effects-Interactions Pattern:** Used to prevent Reentrancy attacks.
+  ```solidity
+  // 1. Checks
+  require(msg.sender == buyer, "Unauthorized");
+  // 2. Effects
+  order.status = Paid;
+  // 3. Interactions
+  token.transferFrom(buyer, address(this), amount);
+  ```
+
+### 2.3 Testing Strategy
+
+We employed a rigorous testing methodology aiming for >80% code coverage.
+
+* **Unit Tests:** Isolated tests for `minting`, `registering`, and `state transitions`.
+* **Integration Tests:** Testing the interaction between `ProcurementOrder` and `ProduceToken` (approvals and transfers).
+* **Success:** All contracts were successfully compiled and deployed using the Hardhat CLI to the Sepolia testnet. Initial environment conflicts were resolved by aligning dependencies, and functional interaction was verified using automated scripts (See `scripts/interact.js`).
+
+
+Deployed:
+
+```
+Deploying contracts with the account: 0xf6C0DEE8ce39fD2AAB9a82Ab6ad38D14547850b7
+ProduceToken deployed to: 0x1C101dBfFBE928fBe52DAB24A56Cf4AF1A104B42
+FarmRegistry deployed to: 0x18f6c1687C67caA71faB6740D3f441d756c34374
+ProcurementOrder deployed to: 0x4fe920A0C7Cf6434Ec712552e3BB0f8f65748E5b
+```
+
+---
+
+## 3. Scalability and Future Improvements (LO3)
+
+### 3.1 The Scalability Trilemma
+
+Blockchains struggle to achieve Security, Decentralization, and Scalability simultaneously. Ethereum L1 prioritizes Security/Decentralization, sacrificing Scalability (~15 TPS).
+
+### 3.2 Layer-2 Solution: Polygon (Matic)
+
+To support 10,000+ daily transactions for a national supply chain, we propose migrating to **Polygon**.
+
+* **Type:** Commit Chain / Sidechain.
+* **Throughput:** Theoretical 65,000 TPS.
+* **Cost:** Fractions of a cent.
+* **Implementation:** Polygon is EVM compatible. Deploying our `ProcurementOrder` to Polygon requires *zero code changes*, only a change in RPC URL in `hardhat.config.js`.
+
+### 3.3 Oracles for Automation
+
+Smart contracts are "walled gardens"—they cannot see the outside world.
+
+* **Chainlink Oracles:** We propose integrating Chainlink Price Feeds (AGRO/USD) and Chainlink Any API (Weather data).
+* **Use Case:** Smart Insurance.
+  * `checkUpkeep()`: Chainlink Keepers check weather API daily.
+  * `performUpkeep()`: If rain < 50mm (drought), automatically trigger `insurancePayout()` to the farmer.
+
+---
+
+## Appendix A: Evidence of Implementation
+
+*(See attached screenshots folder)*
+
+* [Figure 1: Remix Deployment](./screenshots/remix_deploy.png)
+* [Figure 2: Minting Transaction](./screenshots/mint.png)
+* [Figure 3: Order Creation](./screenshots/create_order.png)
+
+---

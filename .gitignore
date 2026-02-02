@@ -1,0 +1,26 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Testing
+coverage
+coverage.json
+.nyc_output
+
+# Hardhat
+cache
+artifacts
+typechain
+typechain-types
+hardhat-network-helpers-test-info.json
+
+# Environment
+.env
+
+# Misc
+.DS_Store
+*.log
+submission_agrichain.zip
+deployment_results.md
+q_a_agrichain.md
